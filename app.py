@@ -1,85 +1,29 @@
+
 import os
 import uuid
 
 from flask import (
     Flask, render_template, request,
-    redirect, url_for, flash
+    redirect, url_for, flash, session
 )
 from werkzeug.utils import secure_filename
 
+from modules.pdf_extractor import extract_text_from_pdf
+from modules.json_validator import validate_quiz
+from ai_generator import generate_exam
+
 
 app = Flask(__name__)
-app.secret_key = "qcm_studio_cle_secrete"
+app.secret_key = os.getenv("FLASK_SECRET_KEY", "qcm_studio_cle_secrete")
 
-# Configuration
 UPLOAD_FOLDER = "uploads"
 ALLOWED_EXTENSIONS = {"pdf"}
-MAX_CONTENT_LENGTH = 10 * 1024 * 1024  # 10 Mo
+MAX_CONTENT_LENGTH = 10 * 1024 * 1024
 
 app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
 app.config["MAX_CONTENT_LENGTH"] = MAX_CONTENT_LENGTH
 
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
-
-
-# Questions de démonstration
-banque_questions = [
-    {
-        "question": "Quel est le rôle principal d'un système d'exploitation ?",
-        "options": [
-            "Gérer les ressources de l'ordinateur",
-            "Créer uniquement des documents",
-            "Naviguer sur Internet",
-            "Remplacer le processeur"
-        ],
-        "correcte": "Gérer les ressources de l'ordinateur",
-        "explication": "Le système d'exploitation gère le matériel, les logiciels et les ressources de l'ordinateur."
-    },
-    {
-        "question": "Que signifie HTML ?",
-        "options": [
-            "High Text Machine Language",
-            "HyperText Markup Language",
-            "Home Tool Markup Language",
-            "Hyper Transfer Main Link"
-        ],
-        "correcte": "HyperText Markup Language",
-        "explication": "HTML est le langage de balisage utilisé pour structurer les pages web."
-    },
-    {
-        "question": "Quel langage est principalement utilisé avec Flask ?",
-        "options": [
-            "Java",
-            "C++",
-            "Python",
-            "PHP"
-        ],
-        "correcte": "Python",
-        "explication": "Flask est un micro-framework web écrit en Python."
-    },
-    {
-        "question": "Que signifie PDF ?",
-        "options": [
-            "Portable Document Format",
-            "Personal Data File",
-            "Program Document Function",
-            "Public Digital Form"
-        ],
-        "correcte": "Portable Document Format",
-        "explication": "PDF est un format de document conçu pour conserver une présentation stable."
-    },
-    {
-        "question": "Quelle méthode HTTP est généralement utilisée pour envoyer un formulaire ?",
-        "options": [
-            "GET",
-            "POST",
-            "OPEN",
-            "SEND"
-        ],
-        "correcte": "POST",
-        "explication": "La méthode POST permet d'envoyer des données au serveur."
-    }
-]
 
 
 def fichier_autorise(nom_fichier):
@@ -89,13 +33,11 @@ def fichier_autorise(nom_fichier):
     )
 
 
-# Page d'accueil
 @app.route("/")
 def accueil():
     return render_template("index.html")
 
 
-# Réception du formulaire PDF
 @app.route("/generer", methods=["POST"])
 def generer():
 
@@ -104,52 +46,114 @@ def generer():
     difficulte = request.form.get("difficulte", "facile")
 
     if not fichier or fichier.filename == "":
-        flash("Veuillez sélectionner un fichier PDF.")
+        flash("Veuillez sélectionner un fichier PDF.", "danger")
         return redirect(url_for("accueil"))
 
     if not fichier_autorise(fichier.filename):
-        flash("Format incorrect : veuillez choisir un fichier PDF.")
+        flash("Format incorrect : veuillez choisir un fichier PDF.", "danger")
+        return redirect(url_for("accueil"))
+
+    try:
+        nombre = int(nombre)
+        if nombre not in [5, 10, 15, 20]:
+            raise ValueError
+    except ValueError:
+        flash("Veuillez choisir un nombre de questions valide.", "danger")
+        return redirect(url_for("accueil"))
+
+    if difficulte not in ["facile", "moyen", "difficile"]:
+        flash("Veuillez choisir un niveau de difficulté valide.", "danger")
         return redirect(url_for("accueil"))
 
     nom_securise = secure_filename(fichier.filename)
-    nom_unique = str(uuid.uuid4()) + "_" + nom_securise
-
+    nom_unique = f"{uuid.uuid4()}_{nom_securise}"
     chemin = os.path.join(app.config["UPLOAD_FOLDER"], nom_unique)
-    fichier.save(chemin)
 
-    # Vérification du nombre demandé
     try:
-        nombre = int(nombre)
-    except ValueError:
-        nombre = 5
+        fichier.save(chemin)
 
-    if nombre not in [5, 10, 15, 20]:
-        nombre = 5
+        # 1. Extraction du contenu PDF
+        contenu_cours = extract_text_from_pdf(chemin)
 
-    # Pour cette première version, nous avons 5 questions de démonstration.
-    questions = banque_questions[:nombre]
+        if not contenu_cours:
+            raise ValueError(
+                "Aucun texte n'a été extrait du PDF. "
+                "Vérifiez que le document contient du texte et n'est pas un scan."
+            )
 
-    return render_template(
-        "quiz.html",
-        questions=questions,
-        difficulte=difficulte
-    )
+        # 2. Génération des questions avec Gemini
+        examen = generate_exam(
+            course_content=contenu_cours,
+            num_questions=nombre,
+            difficulty=difficulte
+        )
+
+        # 3. Validation de la structure JSON
+        erreurs = validate_quiz(examen)
+
+        if erreurs:
+            raise ValueError(
+                "Le QCM généré est invalide : " + " ".join(erreurs)
+            )
+
+        if len(examen["questions"]) != nombre:
+            raise ValueError("Le nombre de questions générées est incorrect.")
+
+        # 4. Préparation des questions pour quiz.html
+        questions = []
+
+        for question in examen["questions"]:
+            questions.append({
+                "question": question["question"],
+                "options": [
+                    f"{lettre}. {texte}"
+                    for lettre, texte in question["options"].items()
+                ],
+                "correcte": (
+                    f'{question["correct_answer"]}. '
+                    f'{question["options"][question["correct_answer"]]}'
+                ),
+                "explication": question["explanation"]
+            })
+
+        # Conserver les réponses correctes côté serveur
+        session["questions"] = questions
+        session["difficulte"] = difficulte
+
+        return render_template(
+            "quiz.html",
+            questions=questions,
+            difficulte=difficulte
+        )
+
+    except Exception as e:
+        app.logger.exception("Erreur pendant la génération du QCM")
+        flash(f"Impossible de générer le QCM : {e}", "danger")
+        return redirect(url_for("accueil"))
+
+    finally:
+        # Supprimer le PDF temporaire après son traitement
+        if os.path.exists(chemin):
+            os.remove(chemin)
 
 
-# Correction des réponses et calcul du score
 @app.route("/valider", methods=["POST"])
 def valider():
+
+    questions = session.get("questions")
+
+    if not questions:
+        flash("Aucun questionnaire à corriger. Veuillez générer un QCM.", "warning")
+        return redirect(url_for("accueil"))
 
     score = 0
     corrections = []
 
-    for i, question in enumerate(banque_questions):
-
+    for i, question in enumerate(questions):
         reponse_etudiant = request.form.get(f"q{i}")
+        bonne_reponse = question["correcte"]
 
-        est_correcte = (
-            reponse_etudiant == question["correcte"]
-        )
+        est_correcte = reponse_etudiant == bonne_reponse
 
         if est_correcte:
             score += 1
@@ -157,12 +161,15 @@ def valider():
         corrections.append({
             "question": question["question"],
             "reponse_etudiant": reponse_etudiant or "Aucune réponse",
-            "bonne_reponse": question["correcte"],
+            "bonne_reponse": bonne_reponse,
             "est_correcte": est_correcte,
             "explication": question["explication"]
         })
 
-    total = len(corrections)
+    total = len(questions)
+
+    session.pop("questions", None)
+    session.pop("difficulte", None)
 
     return render_template(
         "result.html",
@@ -172,10 +179,9 @@ def valider():
     )
 
 
-# Gestion des fichiers trop volumineux
 @app.errorhandler(413)
 def fichier_trop_volumineux(erreur):
-    flash("Le fichier est trop volumineux. La taille maximale est de 10 Mo.")
+    flash("Le fichier est trop volumineux. La taille maximale est de 10 Mo.", "danger")
     return redirect(url_for("accueil"))
 
 
