@@ -16,7 +16,7 @@ from ai_generator import generate_exam
 app = Flask(__name__)
 app.secret_key = os.getenv("FLASK_SECRET_KEY", "qcm_studio_cle_secrete")
 
-UPLOAD_FOLDER = "uploads"
+UPLOAD_FOLDER = "/tmp/uploads"
 ALLOWED_EXTENSIONS = {"pdf"}
 MAX_CONTENT_LENGTH = 10 * 1024 * 1024
 
