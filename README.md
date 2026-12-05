@@ -151,8 +151,13 @@ Ouvrir ensuite le navigateur à l'adresse :
 ```text
 http://127.0.0.1:5000
 ```
+## 9. Déploiement en ligne
 
-## 9. Utilisation
+L'application est déployée sur la plateforme Vercel et accessible à partir du lien suivant :
+
+https://generateur-sujets-examen.vercel.app/
+
+## 10. Utilisation
 
 1. Accéder à la page d'accueil.
 2. Sélectionner un chapitre de cours au format PDF.
@@ -162,7 +167,7 @@ http://127.0.0.1:5000
 6. Répondre aux questions.
 7. Consulter le score et le corrigé détaillé.
 
-## 10. Réalisation du projet
+## 11. Réalisation du projet
 
 Projet réalisé dans le cadre d'un travail académique en groupe de trois membres.
 
