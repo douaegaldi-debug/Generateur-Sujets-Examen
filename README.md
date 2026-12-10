@@ -136,7 +136,6 @@ GEMINI_API_KEY=votre_cle_api
 
 Remplacer `votre_cle_api` par votre propre clé API Google Gemini.
 
-**Important :** le fichier `.env` contient une information confidentielle et ne doit pas être publié sur GitHub.
 
 ## 8. Lancement de l'application
 
