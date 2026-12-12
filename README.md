@@ -171,7 +171,7 @@ https://generateur-sujets-examen.vercel.app/
 Projet réalisé dans le cadre d'un travail académique en groupe de trois membres.
 
 - **Maroua :** conception du module d'intelligence artificielle, Prompt Engineering et génération structurée des QCM avec Gemini.
-- **Douae :** développement de l'interface web, intégration avec Flask et et déploiement sur Vercel.
+- **Douae :** développement de l'interface web, intégration avec Flask et déploiement sur Vercel.
 - **Widad :** extraction des fichiers PDF et réalisation des tests et validations.
 
 ---
